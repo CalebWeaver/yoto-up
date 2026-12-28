@@ -61,7 +61,7 @@ from datetime import datetime, timezone
 # Centralized per-user paths
 import yoto_up.paths as paths
 from yoto_up import oauth_pkce
-from yoto_up.client_id import resolve_client_id
+from yoto_up.client_id import DEFAULT_CLIENT_ID, explain_auth_error, resolve_client_id
 
 from pydantic import BaseModel
 
@@ -348,6 +348,11 @@ class YotoAPI:
 
         self._request_cache = self._load_cache()
         self.access_token, self.refresh_token = self.load_tokens()
+        issuer = (self.decode_jwt(self.access_token) or {}).get("azp") if self.access_token else None
+        if issuer and issuer != self.client_id:
+            # Saved login came from a different client ID; it can't be refreshed with this one.
+            logger.info("Saved login belongs to another client ID; a new sign-in is needed.")
+            self.access_token = self.refresh_token = None
         if not self.access_token or not self.refresh_token:
             # No tokens at all - need full authentication
             logger.info("No valid token found, authenticating...")
@@ -649,11 +654,20 @@ class YotoAPI:
             if on_authorization_url is not None:
                 on_authorization_url(url)
 
-        return oauth_pkce.run_browser_auth(
-            self.client_id,
-            on_authorization_url=_show_url,
-            open_browser=open_browser,
-        )
+        if self.client_id == DEFAULT_CLIENT_ID:
+            console.print(
+                "[bold yellow]Using yoto-up's built-in client ID, which Yoto may refuse. "
+                "If the sign-in page shows an error, get your own ID at "
+                "https://dashboard.yoto.dev/ and run: yoto set-client-id <your-id>[/bold yellow]"
+            )
+        try:
+            return oauth_pkce.run_browser_auth(
+                self.client_id,
+                on_authorization_url=_show_url,
+                open_browser=open_browser,
+            )
+        except oauth_pkce.AuthFlowError as e:
+            raise oauth_pkce.AuthFlowError(explain_auth_error(str(e))) from e
 
     def decode_jwt(self, token):
         try:
@@ -683,7 +697,7 @@ class YotoAPI:
         logger.debug(f"Token refresh response: {response.status_code} {response.text}")
         if not response.is_success:
             logger.error(f"Token refresh failed: {response.text}")
-            raise Exception(f"Token refresh failed: {response.text}")
+            raise Exception(f"Token refresh failed: {explain_auth_error(response.text)}")
         resp_json = response.json()
         self.access_token = resp_json["access_token"]
         self.refresh_token = resp_json.get("refresh_token")
@@ -1822,6 +1836,26 @@ class YotoAPI:
             upload_id, loudnorm, poll_interval, max_attempts, show_progress
         )
         return transcoded_audio
+
+    def find_existing_transcode(self, audio_path: str, loudnorm: bool = False) -> Optional[str]:
+        """Return the transcoded hash Yoto already holds for this exact file, else None.
+
+        Uploads nothing: Yoto only hands out an upload URL for files it hasn't seen.
+        """
+        sha256, _ = self.calculate_sha256(audio_path)
+        upload = self.get_audio_upload_url(sha256, os.path.basename(audio_path))
+        upload = upload.get("upload", upload)
+        if upload.get("uploadUrl") or not upload.get("uploadId"):
+            return None
+        resp = httpx.get(
+            f"https://api.yotoplay.com/media/upload/{upload['uploadId']}/transcoded",
+            params={"loudnorm": "true" if loudnorm else "false"},
+            headers={"Authorization": f"Bearer {self.access_token}"},
+        )
+        if not resp.is_success:
+            return None
+        data = resp.json()
+        return data.get("transcode", data).get("transcodedSha256")
 
     def refresh_public_and_user_icons(
         self, show_in_console: bool = False, refresh_cache: bool = True

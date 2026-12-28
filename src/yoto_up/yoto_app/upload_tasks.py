@@ -1,6 +1,7 @@
 from yoto_up.yoto_app.playlists import build_playlists_ui
 from yoto_up.yoto_app.api_manager import ensure_api
 import asyncio
+from datetime import date
 import os
 from pathlib import Path
 import traceback
@@ -2477,7 +2478,7 @@ async def start_uploads(
         gain = gain_notes.get(f)
         if gain is not None:
             gain_note_lines.append(
-                f"Gain adjusted by {gain:+.2f} dB on 2025-09-13 for: {os.path.basename(orig_files[i])}"
+                f"Gain adjusted by {gain:+.2f} dB on {date.today().isoformat()} for: {os.path.basename(orig_files[i])}"
             )
     if target == "Create new card":
         if new_card_title is None or not new_card_title.strip():
@@ -2527,15 +2528,6 @@ async def start_uploads(
                 content=CardContent(chapters=chapters),
                 metadata=card_metadata,
             )
-            # If there is an existing note, append to it
-            if gain_note_lines:
-                prev_note = getattr(card.metadata, "note", "") if card.metadata else ""
-                if prev_note and not prev_note.endswith("\n"):
-                    prev_note += "\n"
-                # Ensure note is always a string
-                note_val = (prev_note or "") + "\n".join(gain_note_lines)
-                if card.metadata:
-                    card.metadata.note = str(note_val)
             created = api.create_or_update_content(card, return_card=True)
             cid = created.cardId
             status.value = f"Created card: {cid}" if cid else "Card created"

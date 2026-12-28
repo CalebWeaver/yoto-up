@@ -4,6 +4,9 @@ import typer
 from yoto_up.models import Card, CardContent, CardMetadata, Chapter
 from yoto_up.tui import EditCardApp
 from yoto_up.yoto_api import YotoAPI
+from yoto_up import track_ops
+from yoto_up.client_id import CLIENT_ID_FILE, resolve_client_id, save_client_id
+from yoto_up.yoto_app.utils import find_audio_files
 from yoto_up.logging_setup import setup_logging
 from rich import print as rprint
 from rich.console import Console
@@ -2080,7 +2083,7 @@ def normalize(
             for src in files:
                 src_path = os.path.abspath(src)
                 base, ext = os.path.splitext(os.path.basename(src_path))
-                tag = f"_adj_{int(gain_db * 100)}"
+                tag = f"_norm_{int(gain_db * 100)}"
                 dest_name = f"{base}{tag}{ext}"
                 dest_path = os.path.join(out_dir, dest_name)
                 console.print(f"[cyan]Dry-run:[/] would write: {dest_path}")
@@ -2507,6 +2510,157 @@ def expand_all_tracks(card_id: str):
             subtitle=f"[bold cyan]{card.cardId}[/bold cyan]",
         )
     )
+
+
+def _mmss(seconds) -> str:
+    if seconds is None:
+        return "?:??"
+    seconds = int(round(seconds))
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def _save_and_verify(API: YotoAPI, card: Card, expected: dict) -> None:
+    """Save the card, read it back fresh, and check only the expected tracks changed.
+
+    ``expected`` maps (chapter index, track index) -> new audio hash.
+    """
+    before = [track_ops.track_hash(t) for ch in card.content.chapters for t in ch.tracks]
+    API.create_or_update_content(card)
+    API.cache_requests = False
+    fresh = API.get_card(card.cardId, save_version_if_missing=False)
+    after = [track_ops.track_hash(t) for ch in fresh.content.chapters for t in ch.tracks]
+    problems = []
+    if [c.title for c in fresh.content.chapters] != [c.title for c in card.content.chapters]:
+        problems.append("chapter names or order differ from what was saved")
+    if after != before:
+        problems.append("track audio on Yoto differs from what was saved")
+    for (ci, ti), sha in expected.items():
+        if track_ops.track_hash(fresh.content.chapters[ci].tracks[ti]) != sha:
+            problems.append(f"chapter {ci + 1} did not get its new audio")
+    if problems:
+        rprint("[bold red]Saved, but the check found problems:[/bold red] " + "; ".join(problems))
+        raise typer.Exit(1)
+    rprint(f"[green]Saved and checked: {len(expected)} track(s) updated on '{fresh.title}'.[/green]")
+
+
+@app.command(name="replace-track")
+def replace_track(
+    card_id: str = typer.Argument(..., help="Card ID, e.g. cLt0y"),
+    track: str = typer.Argument(..., help="Track title (or a unique part of it), or its number"),
+    audio_file: Path = typer.Argument(..., exists=True, dir_okay=False, help="New audio file"),
+    loudnorm: bool = typer.Option(False, help="Ask Yoto to loudness-normalise the new audio"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Don't ask before replacing"),
+):
+    """Swap one track's audio for a new file, keeping its name, icon and position."""
+    API = get_api()
+    card = API.get_card(card_id)
+    try:
+        ci, ti = track_ops.find_track(card, track)
+    except LookupError as e:
+        rprint(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+    ch, tr = track_ops.card_pos(card, ci, ti)
+    rprint(
+        f"Replace [bold]{ch.title}[/bold] ({_mmss(tr.duration)}) on '{card.title}' "
+        f"with [cyan]{audio_file.name}[/cyan]?"
+    )
+    if not (yes or Confirm.ask("Go ahead?", default=False)):
+        raise typer.Exit()
+    backup = API.save_card_version(card)
+    rprint(f"Backup saved: {backup}")
+    transcoded = API.upload_and_transcode_audio(str(audio_file), filename=audio_file.name, loudnorm=loudnorm)
+    track_ops.replace_track_audio(card, ci, ti, transcoded)
+    rprint(f"New length: {_mmss(tr.duration)}")
+    _save_and_verify(API, card, {(ci, ti): transcoded.transcodedSha256})
+
+
+@app.command(name="sync-folder")
+def sync_folder(
+    card_id: str = typer.Argument(..., help="Card ID, e.g. cLt0y"),
+    folder: Path = typer.Argument(..., exists=True, file_okay=False, help="Folder of audio files"),
+    add_new: bool = typer.Option(False, "--add-new", help="Also add files that match no track, as new chapters at the end"),
+    loudnorm: bool = typer.Option(False, help="Ask Yoto to loudness-normalise uploaded audio"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Only show what would change"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Don't ask before uploading"),
+):
+    """Update a card's tracks from a folder: matched by song name, changed files only."""
+    API = get_api()
+    card = API.get_card(card_id)
+    files = find_audio_files(str(folder))
+    matched, unmatched = track_ops.match_files_to_tracks(card, files)
+
+    changed = []
+    table = Table(title=f"'{card.title}' vs {folder}")
+    for col in ("File", "Track", "Status"):
+        table.add_column(col)
+    with console.status("Comparing files with the card (no uploads)..."):
+        for f, (ci, ti) in matched.items():
+            ch, tr = track_ops.card_pos(card, ci, ti)
+            same = API.find_existing_transcode(f, loudnorm=loudnorm) == track_ops.track_hash(tr)
+            if not same:
+                changed.append(f)
+            table.add_row(Path(f).name, ch.title, "same" if same else "[yellow]changed[/yellow]")
+    for f in unmatched:
+        table.add_row(Path(f).name, "-", "[cyan]new[/cyan]" if add_new else "[dim]no match (skipped)[/dim]")
+    rprint(table)
+
+    to_add = unmatched if add_new else []
+    if not changed and not to_add:
+        rprint("[green]Nothing to update.[/green]")
+        return
+    rprint(f"{len(changed)} to replace, {len(to_add)} to add.")
+    if dry_run or not (yes or Confirm.ask("Upload and update the card?", default=False)):
+        raise typer.Exit()
+
+    rprint(f"Backup saved: {API.save_card_version(card)}")
+    expected = {}
+    for f in changed:
+        ci, ti = matched[f]
+        transcoded = API.upload_and_transcode_audio(f, filename=Path(f).name, loudnorm=loudnorm)
+        track_ops.replace_track_audio(card, ci, ti, transcoded)
+        expected[(ci, ti)] = transcoded.transcodedSha256
+    for f in to_add:
+        transcoded = API.upload_and_transcode_audio(f, filename=Path(f).name, loudnorm=loudnorm)
+        chapter = API.get_chapter_from_transcoded_audio(
+            transcoded, chapter_details={"title": track_ops.title_from_filename(f)}
+        )
+        track_ops.append_chapter(card, chapter)
+        expected[(len(card.content.chapters) - 1, 0)] = transcoded.transcodedSha256
+    _save_and_verify(API, card, expected)
+
+
+@app.command(name="find-duplicates")
+def find_duplicates(
+    card_id: Optional[str] = typer.Option(None, "--card", help="Only check this card"),
+):
+    """List songs that appear more than once, on one card or across cards."""
+    API = get_api()
+    ids = [card_id] if card_id else [c.cardId for c in API.get_myo_content()]
+    with console.status(f"Reading {len(ids)} card(s)..."):
+        cards = [API.get_card(i) for i in ids]
+    dups = track_ops.find_duplicates(cards)
+    if not dups:
+        rprint("[green]No duplicate songs found.[/green]")
+        return
+    table = Table(title=f"{len(dups)} song(s) used more than once")
+    for col in ("Song", "Card", "Card ID"):
+        table.add_column(col)
+    for places in dups.values():
+        for i, place in enumerate(places):
+            table.add_row(place.chapter_title, place.card_title, place.card_id or "", end_section=i == len(places) - 1)
+    rprint(table)
+
+
+@app.command(name="set-client-id")
+def set_client_id(
+    client_id: Optional[str] = typer.Argument(None, help="Your client ID from https://dashboard.yoto.dev/"),
+):
+    """Save your own Yoto client ID (kept outside the project), or show the one in use."""
+    if client_id is None:
+        rprint(f"Using client ID: [bold]{resolve_client_id(api_options.get('client_id'))}[/bold]  (saved in {CLIENT_ID_FILE})")
+        return
+    save_client_id(client_id)
+    rprint(f"[green]Saved to {CLIENT_ID_FILE}.[/green] Sign in again with any command if asked.")
 
 
 @app.command()
