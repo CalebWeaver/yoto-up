@@ -21,11 +21,9 @@ class ColourPicker:
         self.color_picker_dialog = None
         self.on_color_selected = on_color_selected
         self.loading_dialog = loading_dialog
-        self._caller_page = None
         self.caller_page_dialog = None
 
     def build_dialog(self, page=None, caller_page_dialog=None):
-        self._caller_page = page
         self.caller_page_dialog = caller_page_dialog
 
         def handle_color_change(e):

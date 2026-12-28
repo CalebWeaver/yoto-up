@@ -370,15 +370,6 @@ def make_playlist_row(page, card_obj: Card, idx=None):
     )
 
     # Show cardId and a short description (if present) beside it
-    def _trunc(s, n=80):
-        try:
-            if not s:
-                return ""
-            s = str(s)
-            return s if len(s) <= n else s[: n - 1] + "…"
-        except Exception:
-            return ""
-
     short_desc = ""
     try:
         short_desc = card_obj.get_short_description(80)
@@ -1115,12 +1106,6 @@ def build_playlists_panel(
         except Exception:
             pass
 
-    def _safe_page_update():
-        """Call page.update() but recover from AssertionError by cleaning
-        invalid controls and retrying once.
-        """
-        page.update()
-
     # Expose a page-level cleanup helper so other modules (notably gui.show_snack)
     # can attempt automatic recovery when page.update() raises AssertionError.
     try:
@@ -1150,6 +1135,15 @@ def build_playlists_panel(
         page.update()
 
     def _do_export_selected():
+        import re
+
+        def _safe_filename(s: str, fallback: str) -> str:
+            if not s:
+                return fallback
+            s = s.strip()
+            s = re.sub(r"[^0-9A-Za-z._-]+", "_", s)
+            return s[:100]
+
         to_export = list(page.selected_playlist_ids)
         if not to_export:
             return
@@ -1164,16 +1158,7 @@ def build_playlists_panel(
                 except Exception:
                     data = {}
                 title = card.get_title()
-                import re
-
-                def _safe_filename(s: str) -> str:
-                    if not s:
-                        return cid
-                    s = s.strip()
-                    s = re.sub(r"[^0-9A-Za-z._-]+", "_", s)
-                    return s[:100]
-
-                name = _safe_filename(title)
+                name = _safe_filename(title, cid)
                 fname = out_dir / f"{name or cid}_{cid}.json"
                 with open(fname, "w", encoding="utf-8") as f:
                     json.dump(data, f, indent=2, ensure_ascii=False)
@@ -1334,10 +1319,6 @@ def build_playlists_panel(
                             page.selected_playlist_ids.add(data.cid)
                         else:
                             page.selected_playlist_ids.discard(data.cid)
-
-    page.set_all_playlist_checkboxes = (
-        _set_all_checkboxes  # Expose for callbacks in playlist rows
-    )
 
     def _select_all_toggle(ev=None):
         nonlocal select_all_selected

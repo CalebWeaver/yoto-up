@@ -228,7 +228,6 @@ def split_audio(
     if len(filtered) >= desired_cuts and desired_cuts > 0:
         # pick cuts closest to ideal even-split positions
         targets = [(i + 1) * total_dur / target_tracks for i in range(desired_cuts)]
-        used = set()
         for t in targets:
             # find nearest candidate not yet used
             best = min(filtered, key=lambda c: abs(c - t))

@@ -226,7 +226,6 @@ def open_image_stamp_dialog(editor, e):
 
     dropdown = ft.Dropdown(label="Image file", options=dropdown_options, width=320)
     stamp_grid = ft.Column(spacing=6)
-    gallery_dialog = None
 
     def select_stamp(label, ev=None):
         logger.debug(f"select_stamp: label={label} ev={ev}")
@@ -422,7 +421,6 @@ def open_image_stamp_dialog(editor, e):
 
     def open_stamp_gallery(ev):
         try:
-            nonlocal gallery_dialog
             page_local = ev.page if hasattr(ev, 'page') else None
             # filter dropdown for gallery: All / Imported / Stamps / Saved
             filter_dropdown = ft.Dropdown(label="Filter", value='All', width=160, options=[ft.dropdown.Option(o) for o in ['All','Imported','Stamps','Saved']])
@@ -451,14 +449,9 @@ def open_image_stamp_dialog(editor, e):
             global STAMP_GALLERY_DIALOG
             STAMP_GALLERY_DIALOG = dlg_gallery
             try:
-                dlg_gallery._origin_page = page_local
-            except Exception:
-                pass
-            try:
                 dlg_gallery._parent_dialog = dlg
             except Exception:
                 pass
-            gallery_dialog = dlg_gallery
             if page_local:
                 page_local.show_dialog(dlg_gallery)
         except Exception:

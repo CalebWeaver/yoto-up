@@ -1,4 +1,3 @@
-import pytest
 import types
 
 
@@ -44,7 +43,7 @@ def _make_fake_ft(monkeypatch):
 
 def test_file_upload_row_remove(monkeypatch):
     # Patch flet to lightweight substitutes
-    fake_ft = _make_fake_ft(monkeypatch)
+    _make_fake_ft(monkeypatch)
 
     # Import after monkeypatching ft inside module
     from yoto_up.yoto_app.upload_tasks import FileUploadRow

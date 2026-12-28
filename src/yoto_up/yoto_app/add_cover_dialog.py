@@ -32,7 +32,7 @@ def add_cover_dialog(page, c: Card):
             page.update()
 
     url_field = ft.TextField(label="Image URL (leave empty to upload file)")
-    picker = get_or_create_picker(page)
+    get_or_create_picker(page)
     file_label = ft.Text(value="No file chosen")
 
     def _warn_missing_file_picker():

@@ -338,7 +338,7 @@ def make_show_card_details(
                 except Exception:
                     page.show_snack('Failed to start clear track icon operation', error=True)
 
-            def make_track_items(ch, ch_index, for_reorder=False):
+            def make_track_items(ch, ch_index):
                 items = []
                 tracks = getattr(ch, "tracks", None)
                 if not tracks:
@@ -367,7 +367,6 @@ def make_show_card_details(
 
                     def _on_download_click(ev=None, url=tr_url, title=tr_title, ch_i=None, tr_i=None):
                         import httpx
-                        from pathlib import Path as _Path
 
                         # Use shared picker helper to prompt for a folder
 
@@ -376,7 +375,7 @@ def make_show_card_details(
                                 if not resolved_url or not resolved_url.startswith("http"):
                                     page.show_snack("No valid URL for this track", error=True)
                                     return
-                                downloads_dir = _Path(dest_folder) if dest_folder else _Path("downloads")
+                                downloads_dir = Path(dest_folder) if dest_folder else Path("downloads")
                                 downloads_dir.mkdir(parents=True, exist_ok=True)
                                 # Use title or fallback to last part of URL
                                 filename = title_local or resolved_url.split("/")[-1]
@@ -724,7 +723,7 @@ def make_show_card_details(
                     if getattr(ch, "duration", None) or getattr(ch, "fileSize", None):
                         meta_line += f"  • Duration: {fmt_sec(getattr(ch, 'duration', None))}  FileSize: {getattr(ch, 'fileSize', '')}"
 
-                    track_controls = make_track_items(ch, ch_idx, for_reorder=True)
+                    track_controls = make_track_items(ch, ch_idx)
 
                     def make_track_on_reorder(ch_index):
                         def _on_reorder(ev):
@@ -931,7 +930,6 @@ def make_show_card_details(
 
                 def _worker_all():
                     import httpx
-                    from pathlib import Path as _P
                     try:
                         card_id = c.cardId
                         if not card_id:
@@ -947,7 +945,7 @@ def make_show_card_details(
                         if not urls:
                             page.show_snack("No downloadable tracks found", error=True)
                             return
-                        downloads_dir = _P(dest) if dest else _P("downloads")
+                        downloads_dir = Path(dest) if dest else Path("downloads")
                         downloads_dir.mkdir(parents=True, exist_ok=True)
                         for url_item, title_item, fmt_item in urls:
                             try:

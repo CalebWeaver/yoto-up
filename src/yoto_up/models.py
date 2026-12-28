@@ -608,21 +608,6 @@ class Card(BaseModel):
                         logger.debug(f"Chapter line {line_idx}: '{chapter_detail}' with icon line '{chapter_icon_lines[line_idx] if line_idx < len(chapter_icon_lines) else ''}'")
                         chapters_section += f"{chapter_icon_lines[line_idx] if line_idx < len(chapter_icon_lines) else ''}  {chapter_detail}\n"
                     chapters_section += "\n"
-                    ## Optionally render chapter icon
-                    #if render_icons and api is not None and hasattr(api, 'get_icon_cache_path'):
-                    #    icon_field = getattr(chapter.display, 'icon16x16', None) if hasattr(chapter, 'display') and chapter.display else None
-                    #    if icon_field:
-                    #        try:
-                    #            method = getattr(api, 'get_icon_cache_path', None)
-                    #            cache_path = method(icon_field) if callable(method) else None
-                    #            if cache_path and cache_path.exists():
-                    #                # render chapter icon using requested method/scale
-                    #                art = render_icon(cache_path, method=render_method, braille_dims=braille_dims, braille_x_scale=braille_x_scale)
-                    #                chapters_section += "  [green]Chapter Icon:[/]\n" + art + "\n"
-                    #            else:
-                    #                chapters_section += "  [red]Chapter Icon: not available[/red]\n"
-                    #        except Exception:
-                    #            chapters_section += "  [red]Chapter Icon: error resolving[/red]\n"
                     # List tracks individually and attach per-track icons immediately beneath each track
                     if hasattr(chapter, 'tracks') and chapter.tracks:
                         for t_idx, track in enumerate(chapter.tracks, 1):
@@ -686,12 +671,12 @@ class Card(BaseModel):
                 tracks = ch.get_tracks() or []
                 if 0 <= tr_i < len(tracks):
                     tr = tracks[tr_i]
-                    tlabel = tr.get_title() if hasattr(tr, 'get_title') else getattr(tr, 'title', '')
+                    tlabel = tr.get_title()
                     if self._label_is_suitable(tlabel):
                         return tlabel
             # fallthrough to chapter label
         # for chapter or fallback from track
-        clabel = ch.get_title() if hasattr(ch, 'get_title') else getattr(ch, 'title', '')
+        clabel = ch.get_title()
         if self._label_is_suitable(clabel):
             return clabel
         return card_title or ""

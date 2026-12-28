@@ -1,5 +1,6 @@
 from yoto_up.yoto_app.api_manager import ensure_api
 from yoto_up.yoto_app.ui_state import set_state, get_state
+import re
 import sys
 import threading
 import asyncio
@@ -25,6 +26,7 @@ from yoto_up.yoto_app.auth import delete_tokens_file, start_device_auth
 from loguru import logger
 import time
 from yoto_up.yoto_api import YotoAPI
+from yoto_up.yoto_app.playlists import card_matches_filters, _extract_cover_source
 
 # Guard against duplicate/overlapping library fetches (many UI actions
 # may trigger a refresh on startup). Use a simple lock + cooldown so that
@@ -50,92 +52,12 @@ def _get_library_checkbox_control(ctrl: object) -> ft.Checkbox | None:
     return None
 
 
-def card_matches_filters(card_obj: Card, filters: Dict[str, Any]):
-    qs = (filters.get("quicksearch") or "").strip().lower()
-    if qs:
-        title = (card_obj.title or "").lower()
-        card_id = (card_obj.cardId or "").lower()
-        author = ""
-        try:
-            author = (card_obj.get_author() or "").lower()
-        except Exception:
-            pass
-        category = ""
-        try:
-            category = (card_obj.get_category() or "").lower()
-        except Exception:
-            pass
-        tags = []
-        try:
-            tags = [t.lower() for t in (card_obj.get_tags() or []) if t]
-        except Exception:
-            pass
-        genres = []
-        try:
-            genres = [g.lower() for g in (card_obj.get_genres() or []) if g]
-        except Exception:
-            pass
-        in_title = qs in title
-        in_card_id = qs in card_id
-        in_author = qs in author
-        in_category = qs in category
-        in_tags = any(qs in t for t in tags)
-        in_genres = any(qs in g for g in genres)
-        if not (in_title or in_card_id or in_author or in_category or in_tags or in_genres):
-            return False
-
-    tf = (filters.get("title") or "").strip().lower()
-    if tf:
-        title = card_obj.title
-        if tf not in str(title).lower():
-            return False
-
-    cat = (filters.get("category") or "").strip().lower()
-    if cat:
-        try:
-            cval = (card_obj.get_category() or "").strip().lower()
-            if cval != cat:
-                return False
-        except Exception:
-            return False
-
-    gf = (filters.get("genre") or "").strip().lower()
-    if gf:
-        want = {g.strip().lower() for g in gf.split(",") if g.strip()}
-        try:
-            card_genres = card_obj.get_genres()
-            card_genres_set = {g.strip().lower() for g in (card_genres or []) if g}
-            if not (want & card_genres_set):
-                return False
-        except Exception:
-            return False
-
-    tg = (filters.get("tags") or "").strip().lower()
-    if tg:
-        want_tags = {t.strip().lower() for t in tg.split(",") if t.strip()}
-        try:
-            card_tags = card_obj.get_tags()
-            card_tags_set = {t.strip().lower() for t in (card_tags or []) if t}
-            if not (want_tags & card_tags_set):
-                return False
-        except Exception:
-            return False
-
-    return True
-
-
-def _extract_cover_source(card_item: Card, api_instance):
-    logger.debug(f"Extracting cover source for card: {card_item.cardId}")
-    meta = card_item.metadata
-    if meta is None:
-        return None
-    cover = meta.cover
-    if cover is None:
-        return None
-    v = cover.imageL
-    if not v:
-        return None
-    return v
+def _safe_filename(s: str) -> str:
+    if not s:
+        return ""
+    s = s.strip()
+    s = re.sub(r"[^0-9A-Za-z._-]+", "_", s)
+    return s[:100]
 
 
 def make_library_row(page, card_obj: Card, idx=None, library_card: FamilyLibraryCard | None = None):
@@ -335,14 +257,6 @@ def make_library_row(page, card_obj: Card, idx=None, library_card: FamilyLibrary
     )
 
     # Show cardId and a short description (if present) beside it
-    def _trunc(s, n=80):
-        try:
-            if not s:
-                return ""
-            s = str(s)
-            return s if len(s) <= n else s[: n - 1] + "…"
-        except Exception:
-            return ""
 
     short_desc = ""
     try:
@@ -593,15 +507,6 @@ def build_library_panel(
                 except Exception:
                     data = {}
                 title = card.get_title()
-                import re
-
-                def _safe_filename(s: str) -> str:
-                    if not s:
-                        return cid
-                    s = s.strip()
-                    s = re.sub(r"[^0-9A-Za-z._-]+", "_", s)
-                    return s[:100]
-
                 name = _safe_filename(title)
                 fname = out_dir / f"{name or cid}_{cid}.json"
                 with open(fname, "w", encoding="utf-8") as f:
@@ -775,10 +680,6 @@ def build_library_panel(
                             page.selected_library_ids.add(data.cid)
                         else:
                             page.selected_library_ids.discard(data.cid)
-
-    page.set_all_library_checkboxes = (
-        _set_all_checkboxes  # Expose for callbacks in library rows
-    )
 
     def _select_all_toggle(ev=None):
         nonlocal select_all_selected

@@ -56,27 +56,8 @@ class PixelArtEditor:
         self.size = size
         self.pixel_size = pixel_size
         self.current_color = "#000000"
-        self.colors = [
-            "#000000",
-            "#FFFFFF",
-            "#FF0000",
-            "#00FF00",
-            "#0000FF",
-            "#FFFF00",
-            "#FF00FF",
-            "#00FFFF",
-            "#888888",
-            "#FFA500",
-            "#800080",
-            "#008000",
-            "#808000",
-            "#008080",
-            "#C0C0C0",
-            "#A52A2A",
-        ]
         self.pixels = [["#FFFFFF" for _ in range(size)] for _ in range(size)]
         self.grid = None
-        self.color_dropdown = None
         self.clear_btn = None
         self.sampler_mode = False
         # self.export_btn = None
@@ -87,10 +68,7 @@ class PixelArtEditor:
         self.loading_dialog = loading_dialog
         # flag used to track drag-paint sessions (avoid pushing undo repeatedly)
         self._drag_painting = False
-        # track ctrl key pressed state
-        self._ctrl_down = False
         # internal state defaults
-        self._mouse_down = False
         self._original_pixels = None
         self._palette_backup = None
         # Defer heavy UI construction until the editor is actually shown or used
@@ -129,7 +107,6 @@ class PixelArtEditor:
             content="Advanced Color Picker", on_click=self.open_color_picker
         )
         self.color_picker_dialog = None
-        self.rgb_sliders = None
         self.hex_input = None
         self.palette_colors = [
             "#000000",
@@ -234,33 +211,6 @@ class PixelArtEditor:
             width=grid_width,
             height=grid_height,
         )
-        # attach pointer handlers to the grid container so presses inside the grid
-        # set the global mouse state used by hover painting
-        try:
-
-            def _grid_pointer_down(ev):
-                try:
-                    self._mouse_down = True
-                    self._drag_painting = True
-                except Exception:
-                    pass
-
-            def _grid_pointer_up(ev):
-                try:
-                    self._mouse_down = False
-                    self._drag_painting = False
-                except Exception:
-                    pass
-
-            def _paint_from_event(ev):
-                # local wrapper delegates to class method if available
-                try:
-                    return self._paint_from_event(ev)
-                except Exception:
-                    # if the delegate isn't available or errors, swallow and continue
-                    return None
-        except Exception:
-            pass
         # Fill tolerance slider (used by Fill Similar dialog and as a quick control)
         self.fill_tolerance_slider = ft.Slider(
             min=0, max=255, value=32, divisions=32, label="Fill tolerance"
@@ -291,17 +241,10 @@ class PixelArtEditor:
 
         # If we have a page, attach global pointer handlers to track mouse button state
         try:
-            if getattr(self, "page", None):
-
-                def _on_pointer_down(ev):
-                    try:
-                        self._mouse_down = True
-                    except Exception:
-                        pass
+            if self.page:
 
                 def _on_pointer_up(ev):
                     try:
-                        self._mouse_down = False
                         # end drag painting session
                         self._drag_painting = False
                     except Exception:
@@ -309,46 +252,8 @@ class PixelArtEditor:
 
                 try:
                     # attach to page events if supported
-                    self.page.on_pointer_down = _on_pointer_down
                     self.page.on_pointer_up = _on_pointer_up
                 except Exception:
-                    pass
-
-                # track ctrl key globally so we can enable ctrl-drag painting
-                def _on_key_down(ev):
-                    try:
-                        k = getattr(ev, "key", None)
-                        data = getattr(ev, "data", None)
-                        if k and str(k).lower() in ("control", "ctrl"):
-                            self._ctrl_down = True
-                        # some runtimes include key info in data
-                        elif isinstance(data, dict) and data.get("key", "").lower() in (
-                            "control",
-                            "ctrl",
-                        ):
-                            self._ctrl_down = True
-                    except Exception as e:
-                        logger.exception(f"Error in _on_key_down: {e}")
-
-                def _on_key_up(ev):
-                    try:
-                        k = getattr(ev, "key", None)
-                        data = getattr(ev, "data", None)
-                        if k and str(k).lower() in ("control", "ctrl"):
-                            self._ctrl_down = False
-                        elif isinstance(data, dict) and data.get("key", "").lower() in (
-                            "control",
-                            "ctrl",
-                        ):
-                            self._ctrl_down = False
-                    except Exception as e:
-                        logger.exception(f"Error in _on_key_up: {e}")
-
-                try:
-                    self.page.on_key_down = _on_key_down
-                    self.page.on_key_up = _on_key_up
-                except Exception:
-                    # older/newer runtimes may use different names; ignore if not present
                     pass
         except Exception:
             pass
@@ -1131,7 +1036,7 @@ class PixelArtEditor:
     def _open_dialog(self, dlg, page=None):
         """Open dlg, remembering and closing the current parent dialog (if it is the editor dialog).
         When dlg is closed via _close_dialog we'll reopen the parent dialog automatically."""
-        page = page or getattr(self, "page", None)
+        page = page or self.page
         logger.debug(
             f"PixelArtEditor._open_dialog: Opening dialog {dlg} with page {page}"
         )
@@ -1168,7 +1073,7 @@ class PixelArtEditor:
 
     def _close_dialog(self, dlg, page=None):
         """Close dlg and reopen any parent dialog that was hidden by _open_dialog."""
-        page = page or getattr(self, "page", None)
+        page = page or self.page
         logger.debug(
             f"PixelArtEditor._close_dialog: Closing dialog {dlg} with page {page}"
         )
@@ -1750,7 +1655,7 @@ class PixelArtEditor:
         def on_click(e):
             # If sampler mode is active, pick the color from the clicked pixel
             try:
-                if getattr(self, "sampler_mode", False):
+                if self.sampler_mode:
                     sampled = self.pixels[y][x]
                     # sampled may be None (transparent) or a hex string
                     try:
@@ -1867,53 +1772,6 @@ class PixelArtEditor:
             on_click=on_click,
         )
 
-        # Helper used by both click and hover to paint the cell
-        def _apply_paint():
-            try:
-                logger.debug(
-                    f"_apply_paint: pos=({x},{y}) color={self.current_color} drag={getattr(self, '_drag_painting', False)} sampler={getattr(self, 'sampler_mode', False)}"
-                )
-                # only mutate during painting or initial click
-                if getattr(self, "sampler_mode", False):
-                    return
-                # push undo once per drag session
-                if not getattr(self, "_drag_painting", False):
-                    try:
-                        self._push_undo()
-                    except Exception:
-                        pass
-                self._drag_painting = True
-                self.pixels[y][x] = self.current_color
-                if self.current_color is None:
-                    try:
-                        c.bgcolor = None
-                    except Exception:
-                        c.bgcolor = "#00000000"
-                    try:
-                        c.content = ft.Image(
-                            src=self.CHECK_IMAGE_BASE64,
-                            width=self.pixel_size - 4,
-                            height=self.pixel_size - 4,
-                            fit=ft.BoxFit.COVER,
-                        )
-                    except Exception:
-                        try:
-                            c.content = None
-                        except Exception:
-                            pass
-                else:
-                    c.bgcolor = self.current_color
-                    try:
-                        c.content = None
-                    except Exception:
-                        pass
-                try:
-                    c.update()
-                except Exception:
-                    pass
-            except Exception:
-                pass
-
         # Remove per-cell hover painting now that the GestureDetector drives painting.
         return c
 
@@ -1982,174 +1840,6 @@ class PixelArtEditor:
                 stack.append((x - 1, y))
                 stack.append((x, y + 1))
                 stack.append((x, y - 1))
-
-    def _open_fill_similar_dialog(self, e):
-        page = e.page if hasattr(e, "page") else None
-        tol = int(getattr(self, "fill_tolerance_slider", ft.Slider()).value or 32)
-        tol_field = ft.TextField(label="Tolerance (0-255)", value=str(tol), width=120)
-        target_field = ft.TextField(
-            label="Target Color (hex or blank for current)",
-            value=(self.current_color or ""),
-            width=160,
-        )
-        repl_field = ft.TextField(
-            label="Replacement Color (hex or blank for transparent)",
-            value=self.current_color or "",
-            width=160,
-        )
-        # small previews
-        target_preview = ft.Container(
-            width=24, height=24, border=ft.Border.all(1, "#888888")
-        )
-        repl_preview = ft.Container(
-            width=24, height=24, border=ft.Border.all(1, "#888888")
-        )
-        status = ft.Text(value="")
-
-        def update_previews(ev=None):
-            # target
-            try:
-                t = (target_field.value or "").strip() or self.current_color
-                if not t:
-                    target_preview.content = ft.Text(value=" ", size=1)
-                    target_preview.bgcolor = None
-                else:
-                    # composite semi-alpha for preview
-                    try:
-                        r, g, b, a = self._hex_to_rgba(t, alpha=255)
-                        if a < 255:
-                            r2 = int((r * a + 255 * (255 - a)) / 255)
-                            g2 = int((g * a + 255 * (255 - a)) / 255)
-                            b2 = int((b * a + 255 * (255 - a)) / 255)
-                            display = f"#{r2:02X}{g2:02X}{b2:02X}"
-                        else:
-                            display = f"#{r:02X}{g:02X}{b:02X}"
-                    except Exception:
-                        display = t
-                    target_preview.content = None
-                    target_preview.bgcolor = display
-            except Exception:
-                pass
-            # replacement
-            try:
-                r = (repl_field.value or "").strip() or None
-                if r is None:
-                    # show checker for transparent
-                    try:
-                        repl_preview.content = ft.Image(
-                            src=self.CHECK_IMAGE_BASE64,
-                            width=20,
-                            height=20,
-                            fit=ft.BoxFit.COVER,
-                        )
-                        repl_preview.bgcolor = None
-                    except Exception:
-                        repl_preview.content = ft.Text("T", size=10)
-                        repl_preview.bgcolor = None
-                else:
-                    try:
-                        rr, gg, bb, aa = self._hex_to_rgba(r, alpha=255)
-                        if aa < 255:
-                            rr2 = int((rr * aa + 255 * (255 - aa)) / 255)
-                            gg2 = int((gg * aa + 255 * (255 - aa)) / 255)
-                            bb2 = int((bb * aa + 255 * (255 - aa)) / 255)
-                            display2 = f"#{rr2:02X}{gg2:02X}{bb2:02X}"
-                        else:
-                            display2 = f"#{rr:02X}{gg:02X}{bb:02X}"
-                    except Exception:
-                        display2 = r
-                    repl_preview.content = None
-                    repl_preview.bgcolor = display2
-            except Exception:
-                pass
-            try:
-                target_preview.update()
-            except Exception:
-                pass
-            try:
-                repl_preview.update()
-            except Exception:
-                pass
-
-        def sample_target(ev):
-            # sample current_color into target field
-            try:
-                target_field.value = self.current_color or ""
-                target_field.update()
-                update_previews()
-            except Exception:
-                pass
-
-        def do_fill(ev):
-            try:
-                t = int((tol_field.value or "32").strip())
-            except Exception:
-                status.value = "Enter integer tolerance"
-                status.update()
-                return
-            r = (repl_field.value or "").strip() or None
-            # determine target: explicit user input or current_color
-            target = (target_field.value or "").strip() or self.current_color
-            if target == "":
-                target = None
-            self._push_undo()
-            for y in range(self.size):
-                for x in range(self.size):
-                    try:
-                        if self._color_distance(self.pixels[y][x], target) <= t:
-                            self.pixels[y][x] = r
-                    except Exception:
-                        pass
-            try:
-                self.refresh_grid()
-            except Exception:
-                pass
-            try:
-                dlg.close()
-            except Exception:
-                pass
-
-        # wire preview updates live
-        target_field.on_change = update_previews
-        repl_field.on_change = update_previews
-
-        # dialog content with previews and sample button
-        content = ft.Column(
-            controls=[
-                ft.Row(
-                    [
-                        ft.Column(
-                            [
-                                ft.Text(value="Target"),
-                                ft.Row([target_field, ft.Column([target_preview])]),
-                            ]
-                        ),
-                        ft.Column(
-                            [
-                                ft.Text(value="Replacement"),
-                                ft.Row([repl_field, ft.Column([repl_preview])]),
-                            ]
-                        ),
-                    ],
-                    spacing=12,
-                ),
-                ft.Row(
-                    [tol_field, ft.TextButton(content="Sample target", on_click=sample_target)]
-                ),
-                status,
-            ],
-            spacing=8,
-            width=420,
-        )
-        dlg = self._SmallDialog("Fill Similar Colors", content, page=page)
-        dlg.dialog.actions = [
-            ft.TextButton(content="Fill", on_click=do_fill),
-            ft.TextButton(content="Cancel", on_click=lambda ev: dlg.close()),
-        ]
-        if page:
-            dlg.open()
-            # ensure previews reflect initial values
-            update_previews()
 
     def on_color_change(self, e):
         val = (e.control.value or "").strip()
@@ -2282,42 +1972,15 @@ class PixelArtEditor:
         return img
 
     def _pixels_to_base64(self, pixels):
-        img = self._pixels_to_image(pixels)
-        with io.BytesIO() as output:
-            img.save(output, format="PNG")
-            png_data = output.getvalue()
-        b64 = base64.b64encode(png_data).decode()
-        return b64
+        return self._image_to_base64(self._pixels_to_image(pixels))
 
     def _image_to_pixels(self, img):
         # convert a PIL Image (mode RGB/RGBA) to pixels grid, always downsampling to grid size
         img = img.convert("RGBA")
         w, h = img.size
         if w != self.size or h != self.size:
-            try:
-                resample = Image.Resampling.LANCZOS
-            except AttributeError:
-                if hasattr(Image, "LANCZOS"):
-                    resample = Image.LANCZOS
-                elif hasattr(Image, "Resampling") and hasattr(
-                    Image.Resampling, "BICUBIC"
-                ):
-                    resample = Image.Resampling.BICUBIC
-                else:
-                    resample = 3  # 3 is BICUBIC in older PIL
-            img = img.resize((self.size, self.size), resample)
-        pixels = [["#FFFFFF" for _ in range(self.size)] for _ in range(self.size)]
-        for y in range(self.size):
-            for x in range(self.size):
-                r, g, b, a = img.getpixel((x, y))
-                if a == 0:
-                    pixels[y][x] = None
-                elif a == 255:
-                    pixels[y][x] = f"#{r:02X}{g:02X}{b:02X}"
-                else:
-                    # preserve partial alpha as 8-digit hex #RRGGBBAA
-                    pixels[y][x] = f"#{r:02X}{g:02X}{b:02X}{a:02X}"
-        return pixels
+            img = img.resize((self.size, self.size), Image.Resampling.LANCZOS)
+        return self._image_to_pixels_native(img)
 
     def _image_to_base64(self, image):
         buffered = io.BytesIO()
@@ -2595,76 +2258,6 @@ class PixelArtEditor:
             #        self._open_dialog(dlg, page)
             #    except Exception:
             #        pass
-
-        def update_image_preview(ev=None):
-            txt = (text_field.value or "").strip()
-            col = (color_field.value or "").strip()
-            try:
-                sc = max(1, int(round(float(scale_dropdown.value))))
-            except Exception:
-                sc = 1
-            font_name = font_dropdown.value
-            ox = int((pos_x.value or "0").strip())
-            oy = int((pos_y.value or "0").strip())
-            compact = compact_checkbox.value
-            import tempfile
-
-            # Preview 1: just the stamp
-            if not txt:
-                if preview_img.page:
-                    preview_img.src = None
-                    preview_img.update()
-                if preview_applied_img.page:
-                    preview_applied_img.src = None
-                    preview_applied_img.update()
-                return
-            stamp = None
-            try:
-                stamp = self._render_text_to_pixels(
-                    txt,
-                    col,
-                    scale=sc,
-                    x_offset=ox,
-                    y_offset=oy,
-                    font_name=font_name,
-                    compact=compact,
-                )
-                img = self._pixels_to_image(stamp)
-                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                    img.save(tmp.name)
-                    preview_img.src = tmp.name
-                    preview_img.update()
-            except Exception as ex:
-                if preview_img.page:
-                    preview_img.src = None
-                    preview_img.update()
-                status.value = f"Preview error: {ex}"
-                status.update()
-            # Preview 2: stamp applied to current image
-            if stamp is not None:
-                try:
-                    import copy
-
-                    applied_pixels = copy.deepcopy(self.pixels)
-                    for y in range(self.size):
-                        for x in range(self.size):
-                            v = stamp[y][x]
-                            if v is not None:
-                                applied_pixels[y][x] = v
-                    img2 = self._pixels_to_image(applied_pixels)
-                    with tempfile.NamedTemporaryFile(
-                        suffix=".png", delete=False
-                    ) as tmp2:
-                        img2.save(tmp2.name)
-                        if preview_applied_img.page:
-                            preview_applied_img.src = tmp2.name
-                            preview_applied_img.update()
-                except Exception as ex2:
-                    if preview_applied_img.page:
-                        preview_applied_img.src = None
-                        preview_applied_img.update()
-                    status.value = f"Applied preview error: {ex2}"
-                    status.update()
 
         # Provide a unified name expected by callbacks
         update_preview = update_text_preview
@@ -3114,10 +2707,6 @@ class PixelArtEditor:
         """Rotate the image by a given angle."""
         return image.rotate(angle, expand=True)
 
-    def crop_image(self, image, box):
-        """Crop the image to the given box (left, upper, right, lower)."""
-        return image.crop(box)
-
     def apply_filter(self, image, filter_type):
         """Apply a filter to the image."""
         if filter_type == "BLUR":
@@ -3379,55 +2968,10 @@ class PixelArtEditor:
         self.refresh_grid()
 
     def control(self):
-        if not getattr(self, "_built", False):
+        if not self._built:
                     self._build()
                     self.ensure_grid()
         return self.container
-
-    ## Tab helpers: allow embedding the editor as a normal tab in the app's Tabs view.
-    def as_tab(self, title: str = "Icon Editor"):
-        """Return an ft.Tab that hosts this editor's container. Call once and reuse the tab."""
-        try:
-            # Ensure UI is built before creating tab
-            if not getattr(self, "_built", False):
-                try:
-                    self._build()
-                except Exception:
-                    logger.exception("Error building editor UI in as_tab")
-            # ensure the heavy grid is present when creating the tab
-            try:
-                self.ensure_grid()
-            except Exception:
-                pass
-
-            if getattr(self, "_tab", None):
-                return self._tab
-            # Wrap editor.container in a Column to ensure it expands properly inside tab content
-            content = ft.Column([self.container], scroll=ft.ScrollMode.AUTO, expand=True)
-            content.visible = True
-            tab = ft.Tab(label=title)
-            # Store content separately - Tab objects are just labels in Flet 0.80
-            tab._editor_content = content
-            self._tab = tab
-            return tab
-        except Exception:
-            logger.exception("Failed to create editor tab")
-            # fallback: return a plain container wrapped as a Tab-like object
-            try:
-                tab = ft.Tab(label=title)
-                try:
-                    if hasattr(self.container, "visible"):
-                        self.container.visible = True
-                except Exception:
-                    pass
-                try:
-                    tab._editor_content = self.container
-                except Exception:
-                    pass
-                self._tab = tab
-                return tab
-            except Exception:
-                return None
 
     def attach_to_tabview(
         self, tabview: ft.Tabs, select: bool = True, page: ft.Page | None = None
@@ -3456,7 +3000,7 @@ class PixelArtEditor:
                 return None
 
             # ensure UI is built before creating/attaching the tab
-            if not getattr(self, "_built", False):
+            if not self._built:
                 try:
                     self._build()
                 except Exception:
@@ -3519,14 +3063,13 @@ class PixelArtEditor:
                     try:
                         # start of a pan/drag: push one undo snapshot for the whole drag
                         try:
-                            if not getattr(self, '_drag_painting', False):
+                            if not self._drag_painting:
                                 self._push_undo()
                         except Exception:
                             pass
-                        self._mouse_down = True
                         self._drag_painting = True
                         logger.debug(
-                            "GestureDetector: pan_start; set _mouse_down=True _drag_painting=True"
+                            "GestureDetector: pan_start; set _drag_painting=True"
                         )
                     except Exception:
                         pass
@@ -3534,7 +3077,6 @@ class PixelArtEditor:
                 def _gd_pan_update(ev):
                     try:
                         # ensure flags remain set during pan updates
-                        self._mouse_down = True
                         self._drag_painting = True
                         # Drive painting centrally from pan updates (more reliable than per-cell hover)
                         try:
@@ -3546,20 +3088,18 @@ class PixelArtEditor:
 
                 def _gd_pan_end(ev):
                     try:
-                        self._mouse_down = False
                         self._drag_painting = False
                         logger.debug(
-                            "GestureDetector: pan_end; cleared _mouse_down/_drag_painting"
+                            "GestureDetector: pan_end; cleared _drag_painting"
                         )
                     except Exception:
                         pass
 
                 def _gd_tap_down(ev):
                     try:
-                        self._mouse_down = True
                         # start a drag session so first hovered cell is painted
                         try:
-                            if not getattr(self, '_drag_painting', False):
+                            if not self._drag_painting:
                                 try:
                                     self._push_undo()
                                 except Exception:
@@ -3577,19 +3117,7 @@ class PixelArtEditor:
                 def _gd_tap_up(ev):
                     try:
                         # treat tap up as end of mouse press
-                        self._mouse_down = False
                         self._drag_painting = False
-                    except Exception:
-                        pass
-
-                def _gd_exit(ev):
-                    try:
-                        # pointer left the GestureDetector area: clear any lingering flags
-                        self._mouse_down = False
-                        self._drag_painting = False
-                        logger.debug(
-                            "GestureDetector: on_exit; cleared _mouse_down/_drag_painting"
-                        )
                     except Exception:
                         pass
 
@@ -3616,8 +3144,6 @@ class PixelArtEditor:
         except Exception:
             logger.exception("Failed to build pixel grid")
 
-        def _noop():
-            pass
 
     def _paint_from_event(self, ev):
         """Map a gesture/hover event to a grid cell and paint it.
@@ -3669,10 +3195,9 @@ class PixelArtEditor:
             # Paint the cell programmatically (bypass per-cell click)
             try:
                 # push undo once at drag start
-                if not getattr(self, "_drag_painting", False):
+                if not self._drag_painting:
                     self._push_undo()
                 self._drag_painting = True
-                self._mouse_down = True
                 self.pixels[cy][cx] = self.current_color
                 # update cell control if grid exists
                 try:
@@ -3986,11 +3511,3 @@ class PixelArtEditor:
         self._undo_stack.append(copy.deepcopy(self.pixels))
         self.pixels = self._redo_stack.pop()
         self.refresh_grid()
-
-    # wrap mutating operations to push undo state
-    def _mutate_start(self):
-        self._push_undo()
-
-    def _mutate_end(self):
-        # placeholder for future hooks
-        pass

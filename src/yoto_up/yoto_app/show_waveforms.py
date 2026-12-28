@@ -7,7 +7,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import io
-import base64
 import contextlib
 import wave
 import os
@@ -112,12 +111,10 @@ def show_waveforms_popup(
         buf = io.BytesIO()
         plt.savefig(buf, format="png")
         plt.close(fig)
-        buf.seek(0)
-        img_b64 = base64.b64encode(buf.read()).decode("utf-8")
         fd, tmp_path = tempfile.mkstemp(suffix=".png")
         os.close(fd)
         with open(tmp_path, "wb") as tmpfile:
-            tmpfile.write(base64.b64decode(img_b64))
+            tmpfile.write(buf.getvalue())
         lufs_str = f"LUFS: {lufs:.2f} dB" if lufs is not None else "LUFS: (unavailable)"
         label = ft.Text(
             value=f"Max amplitude: {max_amp:.2f}   Average amplitude: {avg_amp:.2f}   {lufs_str}",
@@ -205,9 +202,7 @@ def show_waveforms_popup(
                     if abs(gain_db) > 0.01:
                         if audio_adjust_utils is not None:
                             try:
-                                temp_path = getattr(
-                                    audio_adjust_utils, "save_adjusted_audio"
-                                )(
+                                temp_path = audio_adjust_utils.save_adjusted_audio(
                                     audio * (10 ** (gain_db / 20.0)),
                                     framerate,
                                     ext,
@@ -252,7 +247,7 @@ def show_waveforms_popup(
                 page.show_dialog(progress_dlg)
                 page.update()
                 try:
-                    temp_path = getattr(audio_adjust_utils, "save_adjusted_audio")(
+                    temp_path = audio_adjust_utils.save_adjusted_audio(
                         audio * (10 ** (gain_val["value"] / 20.0)),
                         framerate,
                         ext,
@@ -336,8 +331,7 @@ def show_waveforms_popup(
         page.show_dialog(progress_dlg2)
         page.update()
         total = len(per_track)
-        completed = 0
-        for i, (
+        for completed, (
             audio,
             framerate,
             ext,
@@ -345,12 +339,11 @@ def show_waveforms_popup(
             gain_slider,
             col,
             gain_val,
-        ) in enumerate(per_track):
+        ) in enumerate(per_track, 1):
             if gain_slider is not None and audio is not None:
                 gain_slider.value = global_gain["value"]
                 gain_val["value"] = global_gain["value"]
                 page._track_gains[filepath] = global_gain["value"]
-            completed += 1
             progress_text2.value = f"Processed {completed} of {total} tracks"
             progress_bar2.value = completed / total
             page.update()
@@ -540,7 +533,7 @@ def show_waveforms_popup(
                 gain_val,
             ) in per_track:
                 try:
-                    temp_path = getattr(audio_adjust_utils, "save_adjusted_audio")(
+                    temp_path = audio_adjust_utils.save_adjusted_audio(
                         audio * (10 ** (gain_val["value"] / 20.0)),
                         framerate,
                         ext,

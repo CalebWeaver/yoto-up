@@ -24,7 +24,6 @@ from typing import Optional, Any, TYPE_CHECKING, Callable, Dict, Set
 import flet as ft
 
 # from flet.auth import OAuthProvider
-from yoto_up.yoto_app import ui_helpers as ui_helpers
 from yoto_up.yoto_app.api_manager import ensure_api
 from yoto_up.yoto_app.playlists import build_playlists_panel, build_playlists_ui
 from yoto_up.yoto_app.library import build_library_panel
@@ -41,8 +40,6 @@ from yoto_up.yoto_app.pixel_art_editor import PixelArtEditor
 from yoto_up.yoto_app.about_dialog import show_about_dialog
 import shutil
 
-build_icon_browser_panel = None
-INTRO_OUTRO_DIALOG = None
 ENABLE_ICON_BROWSER = True
 
 AUTHENTICATE_TEXT = """Not authenticated.
@@ -79,14 +76,12 @@ if TYPE_CHECKING:
         update_library_multiselect_buttons: Callable[[], None]
         fetch_library_sync: Optional[Callable[..., Any]]
         fetch_library: Optional[Callable[..., Any]]
-        set_all_library_checkboxes: Callable[[bool], None]
         status: _ft.Text
         show_snack: Callable[..., None]
         auth_instructions: _ft.Column
         snack_bar: Any
         auth_complete: Callable[[], None]
         upload_manager: Any
-        pixel_editor: Any
         set_autoselect_progress: Callable[..., None]
         open_autoselect_status_dialog: Callable[..., None]
         autoselect_hide_dialog_default: bool
@@ -489,13 +484,10 @@ def main(page: "Page"):
                             removed["files"].append(str(TOKENS_FILE))
                     except Exception as ex:
                         removed["errors"].append(f"tokens: {ex}")
+                    # Use ui_state helper to remove persisted UI state
                     try:
-                        # Use ui_state helper to remove persisted UI state
-                        try:
-                            remove_state_file()
-                            removed["files"].append(str(get_state_path()))
-                        except Exception as ex:
-                            removed["errors"].append(f"ui_state: {ex}")
+                        remove_state_file()
+                        removed["files"].append(str(get_state_path()))
                     except Exception as ex:
                         removed["errors"].append(f"ui_state: {ex}")
 
@@ -796,7 +788,6 @@ def main(page: "Page"):
                     return str(cache_path)
                 # Download into a temporary file then move
                 import tempfile
-                import shutil
 
                 tf = tempfile.NamedTemporaryFile(
                     prefix="yoto_cover_", suffix=ext, delete=False
@@ -938,27 +929,6 @@ def main(page: "Page"):
 
     tabs_control.on_change = _on_tab_change
 
-    def enable_tab_by_label(label: str):
-            for tab in getattr(tab_bar, "tabs", []):
-                logger.debug(f"Checking tab: {getattr(tab, 'label', None)} against {label}")
-                if getattr(tab, "label", None) == label:
-                    tab.disabled = False
-                    page.update()
-                    return True
-            return False
-
-
-    def disable_tab_by_label(label: str):
-            logger.debug(f"Disabling tab with label: {label}")
-            for tab in getattr(tab_bar, "tabs", []):
-                logger.debug(f"Checking tab: {getattr(tab, 'label', None)} against {label}")
-                if getattr(tab, "label", None) == label:
-                    logger.debug(f"Disabling tab: {label}")
-                    tab.disabled = True
-                    page.update()
-                    return True
-            return False
-
     # Place About button above tabs
     page.add(
         ft.Row(
@@ -1018,8 +988,7 @@ def main(page: "Page"):
             async def _refresh_icons_bg():
                 logger.debug("Refreshing icon caches (in background thread)...")
                 try:
-                    if hasattr(page, "set_icon_refreshing"):
-                        page.set_icon_refreshing(True, "Refreshing icon caches...")
+                    page.set_icon_refreshing(True, "Refreshing icon caches...")
                     try:
                         api.get_public_icons(show_in_console=False)
                     except Exception as e:
@@ -1030,8 +999,7 @@ def main(page: "Page"):
                         logger.exception(f"get_user_icons failed: {e}")
                 finally:
                     try:
-                        if hasattr(page, "set_icon_refreshing"):
-                            page.set_icon_refreshing(False)
+                        page.set_icon_refreshing(False)
                     except Exception:
                         logger.error(
                             "Failed to hide icon refreshing badge: %s",
@@ -1117,8 +1085,6 @@ def main(page: "Page"):
     # Now that the UI controls are added to the page, try to reuse tokens.json (if present)
     logger.debug("Checking for existing tokens...")
     api = page.get_api()
-
-    logger.debug("Checking for existing tokens...")
     logger.debug(f"api: {api}")
 
     if api and api.is_authenticated():

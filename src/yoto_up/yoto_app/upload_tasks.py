@@ -16,30 +16,15 @@ import re
 from loguru import logger
 import webbrowser
 import flet as ft
-from types import ModuleType
-from typing import Optional
 import sys
 from yoto_up.yoto_app.ui_state import set_state, get_state
 import threading
 import queue
 from yoto_up.yoto_app.show_waveforms import show_waveforms_popup
-from yoto_up.yoto_app.startup import audio_adjust_utils
+from yoto_up.yoto_app.startup import audio_adjust_utils, HAS_SIMPLEAUDIO, _simpleaudio
 from pydub import AudioSegment
 from yoto_up.yoto_app import utils as utils_mod
 from yoto_up.yoto_app.file_picker_helpers import get_or_create_picker, pick_directory, pick_files
-
-# Try to import simpleaudio for audio playback
-# Annotate module variable as optional to satisfy type checkers
-_simpleaudio: Optional[ModuleType] = None
-HAS_SIMPLEAUDIO = False
-try:
-    import importlib
-
-    _simpleaudio = importlib.import_module("simpleaudio")
-    HAS_SIMPLEAUDIO = True
-except Exception:
-    _simpleaudio = None
-    HAS_SIMPLEAUDIO = False
 
 # module-level reference to the last active page so row buttons can open dialogs
 _LAST_PAGE = None
@@ -571,19 +556,11 @@ class UploadManager:
         file_rows_column = ft.Column(controls=[])
         # Attach the column to the page for easy referencing by FileUploadRow
         page.file_rows_column = file_rows_column
-        # Counters for overall progress
-        total_files = 0
-        completed_count = 0
 
         gain_adjusted_files = {}  # {filepath: {'gain': float, 'temp_path': str or None}}
         waveform_cache = {}
         # Persistent temporary workspace for this upload manager (shared across operations)
         self.tmp_dir = tempfile.mkdtemp(prefix="yoto_up_")
-        # Also attach to the page for code paths that reference page.upload_manager after construction
-        try:
-            page.upload_manager_tmp_dir = self.tmp_dir
-        except Exception:
-            pass
 
         # File picker and folder controls.
         # On Linux desktop, FilePicker depends on "zenity". If it's missing,
@@ -779,13 +756,10 @@ class UploadManager:
         def clear_queue(ev=None):
             """Clear the UI upload queue and reset counters."""
             logger.trace("[clear_queue] Clearing upload queue")
-            nonlocal total_files, completed_count
             try:
                 file_rows_column.controls.clear()
             except Exception:
                 pass
-            total_files = 0
-            completed_count = 0
             try:
                 overall_bar.visible = False
                 overall_bar.value = 0
@@ -2163,8 +2137,7 @@ def build_chapters_from_transcodes(
                 if filename_list and i < len(filename_list)
                 else None
             )
-            tr_model = tr
-            track = api.get_track_from_transcoded_audio(tr_model, track_details=td)
+            track = api.get_track_from_transcoded_audio(tr, track_details=td)
             track.key = f"{i + 1:02}"
             track.overlayLabel = str(i + 1)
             tracks.append(track)
@@ -2187,8 +2160,7 @@ def build_chapters_from_transcodes(
                 if filename_list and i < len(filename_list)
                 else None
             )
-            tr_model = tr
-            new_ch = api.get_chapter_from_transcoded_audio(tr_model, chapter_details=cd)
+            new_ch = api.get_chapter_from_transcoded_audio(tr, chapter_details=cd)
             try:
                 new_ch.key = f"{i + 1 + existing_chapters:02}"
                 new_ch.overlayLabel = str(i + 1 + existing_chapters)
@@ -2308,16 +2280,11 @@ async def start_uploads(
                         raise attempt_err
                     await asyncio.sleep(2)
 
-            if tr is not None:
-                if fileuploadrow is not None:
-                    fileuploadrow.set_progress(1.0)
-                    fileuploadrow.set_status("Done (100%)")
-                    fileuploadrow.on_upload_complete()
-            else:
-                if fileuploadrow is not None:
-                    fileuploadrow.set_progress(1.0)
-                    fileuploadrow.set_status("Skipped (already exists)")
-                    fileuploadrow.on_upload_complete()
+            fileuploadrow.set_progress(1.0)
+            fileuploadrow.set_status(
+                "Done (100%)" if tr is not None else "Skipped (already exists)"
+            )
+            fileuploadrow.on_upload_complete()
 
             return tr
         except Exception as e:
@@ -2393,16 +2360,13 @@ async def start_uploads(
             seen.add(path)
     logger.debug(f"[start_uploads] Files to upload (from UI): {files}")
     # Reset per-row uploaded state when starting a new upload run so counts start fresh
-    try:
-        for fur in fileuploadrows:
-            try:
-                fur.uploaded = False
-                fur.set_progress(0.0)
-                fur.set_status("Queued")
-            except Exception:
-                pass
-    except Exception:
-        pass
+    for fur in fileuploadrows:
+        try:
+            fur.uploaded = False
+            fur.set_progress(0.0)
+            fur.set_status("Queued")
+        except Exception:
+            pass
     if not files:
         status.value = "No files selected for upload."
         show_snack(status.value)
@@ -2605,7 +2569,7 @@ async def start_uploads(
             files, filename_list, show_progress=False
         )
 
-        async def append_all_after_uploads(tasks_to_wait):
+        async def append_all_after_uploads():
             print(
                 "[start_uploads] Waiting for all uploads to complete before appending"
             )
@@ -2722,10 +2686,7 @@ async def start_uploads(
                     fileuploadrow.on_upload_complete()
                 page.update()
 
-        # append_all_after_uploads does not need the original upload_tasks variable
-        # (results are already awaited); pass an empty list to avoid referencing
-        # the undefined local `upload_tasks` variable which caused UnboundLocalError.
-        append_task = asyncio.create_task(append_all_after_uploads([]))
+        append_task = asyncio.create_task(append_all_after_uploads())
         tasks = [append_task]
 
     status.value = "Uploading..."

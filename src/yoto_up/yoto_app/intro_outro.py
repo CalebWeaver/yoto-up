@@ -19,60 +19,9 @@ Notes / limitations:
   `requirements.txt`.
 """
 
-from typing import Tuple
 import os
-import numpy as np
 from .analysis import AudioPaths, PerWindowCommonPrefixResult
-
-from loguru import logger
-
-
-def sliding_best_match_position(
-    path: str,
-    template_feat,
-    seg_seconds: float = 10.0,
-    search_seconds: float = 60.0,
-    sr: int = 22050,
-    hop_seconds: float = 0.5,
-) -> Tuple[float, float]:
-    """Search for the best-matching start position of a segment similar to template.
-
-    Returns (best_start_seconds, best_score). For intro searches we typically
-    search the first `search_seconds` of the file. For outros, the caller should
-    pass an appropriately-positioned slice or reverse logic (we keep it simple
-    and search from the file start here but `analyze_files` already looked at the end).
-    """
-    # Legacy heavy-search routine removed. Use the per-window analyzer or
-    # DTW-based helpers in `yoto_app.analysis` directly. Keep a compatibility
-    # stub to avoid breaking imports.
-    raise NotImplementedError(
-        "sliding_best_match_position was removed. Use per_window_common_prefix or analyze_files for common-prefix detection."
-    )
-
-
-def per_second_common_prefix(
-    paths: AudioPaths,
-    side: str = 'intro',
-    max_seconds: int = 10,
-    sr: int = 22050,
-    n_mfcc: int = 13,
-    similarity_threshold: float = 0.95,
-    min_files_fraction: float = 0.75,
-) -> PerWindowCommonPrefixResult:
-    # Lazy import to avoid import-time failures when analysis deps are not present
-    try:
-        from .analysis import per_second_common_prefix as _analysis_per_second_common_prefix
-    except Exception:
-        # Analysis unavailable; return a conservative no-match result
-        return PerWindowCommonPrefixResult(
-            seconds_matched=0.0,
-            windows_matched=0,
-            per_window_frac=[],
-            per_file_per_window={},
-            max_seconds=float(max_seconds),
-            window_seconds=1.0,
-        )
-    return _analysis_per_second_common_prefix(paths=paths, side=side, max_seconds=max_seconds, sr=sr, n_mfcc=n_mfcc, similarity_threshold=similarity_threshold, min_files_fraction=min_files_fraction)
+from .analysis import per_window_common_prefix as _analysis_per_window_common_prefix
 
 
 def per_window_common_prefix(
@@ -85,47 +34,7 @@ def per_window_common_prefix(
     similarity_threshold: float = 0.95,
     min_files_fraction: float = 0.75,
 ) -> PerWindowCommonPrefixResult:
-    # Lazy import to avoid import-time failures when analysis deps are not present
-    try:
-        from .analysis import per_window_common_prefix as _analysis_per_window_common_prefix
-    except Exception:
-        logger.debug("per_window_common_prefix: analysis helpers unavailable")
-        return PerWindowCommonPrefixResult(
-            seconds_matched=0.0,
-            windows_matched=0,
-            per_window_frac=[],
-            per_file_per_window={},
-            max_seconds=float(max_seconds),
-            window_seconds=float(window_seconds),
-        )
     return _analysis_per_window_common_prefix(paths=paths, side=side, max_seconds=max_seconds, window_seconds=window_seconds, sr=sr, n_mfcc=n_mfcc, similarity_threshold=similarity_threshold, min_files_fraction=min_files_fraction)
-
-
-def _compute_mfcc_sequence(path: str, side: str, seconds: float, sr: int = 22050, n_mfcc: int = 20, n_fft: int = 2048, hop_length: int = 512) -> np.ndarray:
-    try:
-        from .analysis import _compute_mfcc_sequence as _analysis_compute_mfcc_sequence
-    except Exception:
-        raise RuntimeError("analysis helpers unavailable")
-    return _analysis_compute_mfcc_sequence(path=path, side=side, seconds=seconds, sr=sr, n_mfcc=n_mfcc, n_fft=n_fft, hop_length=hop_length)
-
-
-def _dtw_prefix_similarity(a_path: str, b_path: str, side: str, max_seconds: float, sr: int = 22050, n_mfcc: int = 20, hop_length: int = 512, step_seconds: float = 0.25, dtw_threshold: float = 0.5) -> tuple:
-    try:
-        from .analysis import _dtw_prefix_similarity as _analysis_dtw_prefix_similarity
-    except Exception:
-        raise RuntimeError("analysis DTW helper unavailable")
-    return _analysis_dtw_prefix_similarity(a_path=a_path, b_path=b_path, side=side, max_seconds=max_seconds, sr=sr, n_mfcc=n_mfcc, hop_length=hop_length, step_seconds=step_seconds, dtw_threshold=dtw_threshold)
-
-def common_prefix_duration(*args, **kwargs):
-    """Legacy API: keep in analysis for callers that want the heavier frame-based method.
-
-    This was originally in intro_outro; we preserve a thin wrapper here that
-    imports the original implementation if available. For now, this is a
-    placeholder that raises NotImplementedError to encourage callers to use
-    the lighter-weight per-window analyzer.
-    """
-    raise NotImplementedError("common_prefix_duration was removed. Use per_window_common_prefix or per_second_common_prefix instead.")
-
 
 
 def trim_audio_file(

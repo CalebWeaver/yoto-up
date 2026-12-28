@@ -90,8 +90,3 @@ def setup_logging(
 
     logger.disable("httpx") if not enable_httpx else logger.debug("HTTPX logging enabled")
 
-
-def get_logger(name: Optional[str] = None):
-    if name:
-        return logger.bind(module=name)
-    return logger

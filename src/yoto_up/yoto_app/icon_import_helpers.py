@@ -16,20 +16,11 @@ except Exception:
     pass
 
 YOTO_ICON_CACHE_DIR = OFFICIAL_ICON_CACHE_DIR
-YOTOICONS_CACHE_DIR = YOTOICONS_CACHE_DIR
 
 YOTO_METADATA_FILE = YOTO_ICON_CACHE_DIR / 'icon_metadata.json'
 USER_METADATA_FILE = YOTO_ICON_CACHE_DIR / 'user_icon_metadata.json'
 
 YOTOICONS_METADATA_GLOBAL = YOTOICONS_CACHE_DIR / 'yotoicons_global_metadata.json'
-
-#def list_icon_cache_files(cache_dir=".yoto_icon_cache"):
-#    try:
-#        files = [f for f in os.listdir(cache_dir) if f.endswith('.png')]
-#        return sorted(files)
-#    except Exception:
-#        return []
-
 
 def get_base64_from_path(path: Path) -> str:
     # If the path ends in .json we need to extract the image data
@@ -38,15 +29,11 @@ def get_base64_from_path(path: Path) -> str:
             data = json.load(f)
             if "png_base64" in data:
                 return data["png_base64"]
-            elif "pixels" in data:
-                img_data = data["pixels"]
-                img_data = base64.b64encode(img_data).decode()
-                return img_data
+            if "pixels" in data:
+                return base64.b64encode(data["pixels"]).decode()
 
     with path.open('rb') as f:
-        data = f.read()
-        img_data = base64.b64encode(data).decode('utf-8')
-    return img_data
+        return base64.b64encode(f.read()).decode('utf-8')
 
 
 def get_thumbnail_path(path: Path, size: int = 64) -> str:
@@ -75,27 +62,9 @@ def get_thumbnail_path(path: Path, size: int = 64) -> str:
     # generate thumbnail
     try:
         if p.suffix.lower() == ".json":
-            # try to extract embedded png_base64 or pixels
-            try:
-                data = json.loads(p.read_text(encoding="utf-8") or "{}")
-                b64 = None
-                if "png_base64" in data:
-                    b64 = data["png_base64"]
-                elif "pixels" in data:
-                    # pixels -> construct an image
-                    # fallback: cannot handle here
-                    b64 = None
-                if b64:
-                    raw = base64.b64decode(b64)
-                    img = PILImage.open(io.BytesIO(raw)).convert("RGBA")
-                else:
-                    # fallback to reading via get_base64_from_path
-                    b64str = get_base64_from_path(p)
-                    raw = base64.b64decode(b64str)
-                    img = PILImage.open(io.BytesIO(raw)).convert("RGBA")
-            except Exception:
-                # give up
-                raise
+            # extract embedded png_base64 (or raw bytes) via get_base64_from_path
+            raw = base64.b64decode(get_base64_from_path(p))
+            img = PILImage.open(io.BytesIO(raw)).convert("RGBA")
         else:
             img = PILImage.open(p).convert("RGBA")
             # If the source image is already small enough, just use it directly

@@ -64,7 +64,7 @@ def test_progress_callback_debounced(monkeypatch):
         events.append((msg, frac))
 
     # Run replace; internal _cb will create FakeTimer instances instead of real timers
-    res = api.replace_card_default_icons(card, parallel_workers=2, progress_callback=progress_cb)
+    api.replace_card_default_icons(card, parallel_workers=2, progress_callback=progress_cb)
 
     # At least one fake timer should have been created
     assert fake_timers, "No timer instances were created"

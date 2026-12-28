@@ -1,10 +1,8 @@
 import hashlib
-import json
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
-import pytest
 
 from yoto_up.yoto_api import YotoAPI
 

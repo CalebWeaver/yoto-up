@@ -8,7 +8,7 @@ import hashlib
 import io
 import re
 import threading
-from typing import Optional, Callable, Literal
+from typing import Any, Callable, List, Literal, Optional, Tuple, Type, get_args, get_origin
 
 from loguru import logger
 from yoto_up.models import (
@@ -63,8 +63,6 @@ import yoto_up.paths as paths
 from yoto_up import oauth_pkce
 from yoto_up.client_id import resolve_client_id
 
-# Helper: recursively detect unexpected (extra) fields in input data against a Pydantic model
-from typing import Any, List, Type, get_origin, get_args
 from pydantic import BaseModel
 
 
@@ -194,6 +192,7 @@ def _get_stopwords(lang: str = "english") -> set[str]:
     return set(_FallbackStopwords.words(lang))
 
 
+# Helper: recursively detect unexpected (extra) fields in input data against a Pydantic model
 def find_extra_fields(
     model: Type[BaseModel], data: Any, path: str = "", warn_extra=True
 ) -> List[str]:
@@ -902,11 +901,7 @@ class YotoAPI:
         response.raise_for_status()
         return response.json()
 
-    from typing import Tuple
-
     def calculate_sha256(self, audio_path: str) -> Tuple[str, bytes]:
-        import hashlib
-
         with open(audio_path, "rb") as f:
             audio_bytes = f.read()
         return hashlib.sha256(audio_bytes).hexdigest(), audio_bytes
@@ -2904,7 +2899,6 @@ class YotoAPI:
                     max_size = 1024
                     if img.width > max_size or img.height > max_size or p.stat().st_size > 1024 * 1024:
                         img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
-                        import io
                         out_io = io.BytesIO()
                         # Handle transparency
                         if img.mode in ("RGBA", "LA", "P"):
@@ -3617,9 +3611,7 @@ class YotoAPI:
                 pass
         # Also remove persisted playlists to avoid presenting another user's
         # saved playlists after signing out (prevents 403s when switching users).
-        from yoto_up import paths as _paths
-
-        pf = getattr(_paths, "PLAYLISTS_FILE", None)
+        pf = paths.PLAYLISTS_FILE
         if pf and pf.exists():
             try:
                 pf.unlink()

@@ -1,8 +1,6 @@
 import asyncio
 from pathlib import Path
 
-import pytest
-
 from yoto_up.yoto_app import replace_icons as ri
 from yoto_up.models import (
     Card,

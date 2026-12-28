@@ -17,8 +17,6 @@ from yoto_up.yoto_app.file_picker_helpers import get_or_create_picker, pick_file
 # Use centralized STAMPS_DIR from paths.py (absolute Path-like)
 stamps_dir = str(STAMPS_DIR)
 
-IMPORT_DIALOG = None
-
 
 def open_import_dialog(editor, ev):
     """Show the import sprite-sheet dialog. This is extracted from stamp_dialog so it can be used independently.
@@ -442,11 +440,6 @@ def open_import_dialog(editor, ev):
             max_preview = min(100, total)
             count = 0
             # no local tempfile use here
-
-            try:
-                downscale_f = float((downscale_field.value or '1').strip())
-            except Exception:
-                downscale_f = 1.0
 
             # use shared tile bbox helper for preview and import
             # (defined below as _tile_bbox)
@@ -1719,7 +1712,5 @@ def open_import_dialog(editor, ev):
         ],
         open=False,
     )
-    global IMPORT_DIALOG
-    IMPORT_DIALOG = import_dlg
     if page_local:
         page_local.show_dialog(import_dlg)

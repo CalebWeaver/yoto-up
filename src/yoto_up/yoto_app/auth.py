@@ -17,7 +17,7 @@ def delete_tokens_file():
 
 
 def start_device_auth(
-    page, instr_container=None, api_ref=None, show_snack_fn=None, enable_tabs_fn=None
+    page, instr_container=None, api_ref=None, show_snack_fn=None
 ):
     """Start the browser-based OAuth (PKCE) sign-in on a background thread.
 
@@ -29,7 +29,6 @@ def start_device_auth(
     - instr_container: control to render instructions into (fallback: page.auth_instructions)
     - api_ref: dict container for storing the API instance
     - show_snack_fn: callable(message, error=False)
-    - enable_tabs_fn: optional callable(page) to enable authenticated tabs
     """
     container = (
         instr_container

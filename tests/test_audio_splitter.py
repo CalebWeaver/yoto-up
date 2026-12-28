@@ -1,4 +1,3 @@
-import tempfile
 from pathlib import Path
 from yoto_up.audio_splitter import _format_output_name, _parse_silencedetect_output
 
