@@ -3,7 +3,6 @@ import threading
 from loguru import logger
 from yoto_up import oauth_pkce
 from yoto_up.yoto_app.api_manager import ensure_api
-from yoto_up.yoto_app import config
 from yoto_up.paths import TOKENS_FILE
 import flet as ft
 
@@ -32,13 +31,6 @@ def start_device_auth(
     - show_snack_fn: callable(message, error=False)
     - enable_tabs_fn: optional callable(page) to enable authenticated tabs
     """
-    client = config.CLIENT_ID if hasattr(config, "CLIENT_ID") else None
-    if not client:
-        logger.error("start_device_auth: CLIENT_ID is not configured")
-        if show_snack_fn:
-            show_snack_fn("Client ID required", error=True)
-        return
-
     container = (
         instr_container
         if instr_container is not None
@@ -109,7 +101,7 @@ def start_device_auth(
 
     def _worker():
         try:
-            api = ensure_api(api_ref if isinstance(api_ref, dict) else {}, client)
+            api = ensure_api(api_ref if isinstance(api_ref, dict) else {})
             tokens = api.authenticate_with_browser(on_authorization_url=_show_url)
             access = tokens.get("access_token")
             refresh = tokens.get("refresh_token")

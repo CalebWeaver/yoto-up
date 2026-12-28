@@ -208,7 +208,6 @@ def main(page: "Page"):
 
     # Basic UI controls that many helper functions expect. These are
     # intentionally minimal so we can restore behavior incrementally.
-    # client_id = ft.TextField(label="Client ID", value="RslORm04nKbhf04qb91r2Pxwjsn3Hnd5", width=400, disabled=True)
     auth_btn = ft.TextButton(content=ft.Text(value="Authenticate"))
     status = ft.Text(value="")
     page.status = status  # expose on page for easy access from helpers

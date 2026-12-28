@@ -36,6 +36,7 @@ except Exception:
 
 # Standardized file and directory locations
 TOKENS_FILE = _BASE_CONFIG_DIR / "tokens.json"
+CLIENT_ID_FILE = _BASE_CONFIG_DIR / "client_id.txt"
 UI_STATE_FILE = _BASE_CONFIG_DIR / "ui_state.json"
 
 OFFICIAL_ICON_CACHE_DIR = _BASE_DATA_DIR / ".yoto_icon_cache"

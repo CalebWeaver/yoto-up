@@ -165,8 +165,11 @@ def apply_gain_plan(
 
 @app.callback()
 def main(
-    client_id: str = typer.Option(
-        "RslORm04nKbhf04qb91r2Pxwjsn3Hnd5", "--client-id", "-c", help="Yoto client ID"
+    client_id: Optional[str] = typer.Option(
+        None,
+        "--client-id",
+        "-c",
+        help="Yoto client ID (defaults to $YOTO_CLIENT_ID, then client_id.txt in the config dir)",
     ),
     cache_requests: bool = typer.Option(
         True, "--cache-requests", "-r", help="Enable API request caching"

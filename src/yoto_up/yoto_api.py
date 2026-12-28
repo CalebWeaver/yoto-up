@@ -61,6 +61,7 @@ from datetime import datetime, timezone
 # Centralized per-user paths
 import yoto_up.paths as paths
 from yoto_up import oauth_pkce
+from yoto_up.client_id import resolve_client_id
 
 # Helper: recursively detect unexpected (extra) fields in input data against a Pydantic model
 from typing import Any, List, Type, get_origin, get_args
@@ -272,7 +273,7 @@ def has_extra_fields(model: Type[BaseModel], data: Any) -> bool:
 
 class YotoAPI:
     SERVER_URL = "https://api.yotoplay.com"
-    TOKEN_URL = "https://login.yotoplay.com/oauth/token"
+    TOKEN_URL = oauth_pkce.TOKEN_URL
     MYO_URL = SERVER_URL + "/content/mine"
     CONTENT_URL = SERVER_URL + "/content"
     TOKEN_FILE = paths.TOKENS_FILE
@@ -284,7 +285,7 @@ class YotoAPI:
 
     def __init__(
         self,
-        client_id,
+        client_id: str | None = None,
         debug=False,
         cache_requests=False,
         cache_max_age_seconds=0,
@@ -292,11 +293,11 @@ class YotoAPI:
         auto_start_authentication=True,
         app_path: Path | None = None,
     ):
-        self.client_id = client_id
+        self.client_id = resolve_client_id(client_id)
         self.debug = debug
         if debug:
             logger.debug("Debug mode enabled for YotoAPI")
-            logger.debug(f"YotoAPI initialized with client_id: {client_id}")
+            logger.debug(f"YotoAPI initialized with client_id: {self.client_id}")
             logger.debug(f"App path: {app_path}")
         self.cache_requests = cache_requests
         self.cache_max_age_seconds = cache_max_age_seconds

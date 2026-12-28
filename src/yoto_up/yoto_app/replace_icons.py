@@ -1,5 +1,4 @@
 from yoto_up.yoto_app.api_manager import ensure_api
-from yoto_up.yoto_app.config import CLIENT_ID
 from yoto_up.models import DEFAULT_MEDIA_ID
 import threading
 import asyncio
@@ -47,9 +46,9 @@ def show_replace_icons_dialog(
                 # UI in this function so `start_replace_icons_background` can
                 # remain non-interactive.
                 try:
-                    api = ensure_api(api_ref, CLIENT_ID)
+                    api = ensure_api(api_ref)
                 except Exception:
-                    api = ensure_api(getattr(page, "api_ref", None), CLIENT_ID)
+                    api = ensure_api(getattr(page, "api_ref", None))
 
                 card_id = c.cardId
                 if not card_id:
